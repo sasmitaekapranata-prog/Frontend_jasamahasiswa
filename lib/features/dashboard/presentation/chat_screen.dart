@@ -5,6 +5,7 @@ import '../../../app/routes/route_names.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../features/auth/services/chat_service.dart';
+import '../../auth/services/order_service.dart';
 import '../../../features/profile/controllers/user_role_controller.dart';
 import 'order_payment.dart';
 import 'service_catalog.dart';
@@ -22,6 +23,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final _roleController = UserRoleController.instance;
 
   List<ChatConversationItem> _conversations = [];
+  Set<int> _buyerIds = {};
+  Set<int> _sellerIds = {};
   bool _isLoading = true;
   String _query = '';
 
@@ -35,9 +38,23 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _isLoading = true);
     try {
       final items = await ChatService.getConversations();
+      final buyerIds = <int>{};
+      final sellerIds = <int>{};
+      try {
+        final incoming = await OrderService.getSellerOrders();
+        for (final o in incoming) {
+          if (o.buyerId != null) buyerIds.add(o.buyerId!);
+        }
+        final outgoing = await OrderService.getBuyerOrders();
+        for (final o in outgoing) {
+          if (o.sellerId != null) sellerIds.add(o.sellerId!);
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _conversations = items;
+        _buyerIds = buyerIds;
+        _sellerIds = sellerIds;
         _isLoading = false;
       });
     } catch (_) {
@@ -255,7 +272,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               initials: _initials(
                                 visibleChats[index].counterpartName,
                               ),
-                              roleLabel: isSeller ? 'Pembeli' : 'Penjual',
+                              roleLabel: _buyerIds.contains(visibleChats[index].counterpartId) ? 'Pembeli' : (_sellerIds.contains(visibleChats[index].counterpartId) ? 'Penjual' : (isSeller ? 'Pembeli' : 'Penjual')),
                               timeLabel: _formatTime(
                                 visibleChats[index].lastMessageAt,
                               ),
@@ -380,7 +397,7 @@ class _ConversationTile extends StatelessWidget {
                       width: 10,
                       height: 10,
                       decoration: BoxDecoration(
-                        color: AppColors.success,
+                        color: item.isOnline ? AppColors.success : const Color(0xFF94A3B8),
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 1.5),
                       ),

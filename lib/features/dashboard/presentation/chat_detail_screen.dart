@@ -31,6 +31,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   int? _counterpartId;
   bool _isLoading = true;
   bool _isSending = false;
+  bool _isCounterpartOnline = false;
+  String? _detectedRole;
+  String? _counterpartName;
   Timer? _pollTimer;
 
   bool get _isSeller =>
@@ -97,9 +100,38 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     }
     try {
       final fetched = await ChatService.getMessages(_counterpartId!);
+      final allConvs = await ChatService.getConversations();
+
+      bool onlineNow = _isCounterpartOnline;
+      String? nameNow = _counterpartName;
+      for (final c in allConvs) {
+        if (c.counterpartId == _counterpartId) {
+          onlineNow = c.isOnline;
+          nameNow = c.counterpartName;
+          break;
+        }
+      }
+
+      String? roleNow = _detectedRole;
+      if (roleNow == null) {
+        try {
+          final incoming = await OrderService.getSellerOrders();
+          if (incoming.any((o) => o.buyerId == _counterpartId)) {
+            roleNow = 'Pembeli';
+          } else {
+            final outgoing = await OrderService.getBuyerOrders();
+            if (outgoing.any((o) => o.sellerId == _counterpartId)) {
+              roleNow = 'Penjual';
+            }
+          }
+        } catch (_) {}
+      }
       if (!mounted) return;
       final hasNew = fetched.length != _messages.length;
       setState(() {
+        _isCounterpartOnline = onlineNow;
+        _counterpartName = nameNow;
+        _detectedRole = roleNow;
         _messages = fetched;
         _isLoading = false;
       });
@@ -255,7 +287,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     width: 9,
                     height: 9,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF22C55E),
+                      color: _isCounterpartOnline ? const Color(0xFF22C55E) : const Color(0xFF94A3B8),
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 1.5),
                     ),
@@ -279,7 +311,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     ),
                   ),
                   Text(
-                    '${_isSeller ? 'Pembeli' : 'Penjual'} - Online',
+                    '${_detectedRole ?? (_isSeller ? 'Pembeli' : 'Penjual')} - ${_isCounterpartOnline ? 'Online' : 'Offline'}',
                     style: const TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 10,

@@ -14,6 +14,7 @@ class ChatConversationItem {
     required this.counterpartDepartment,
     required this.lastMessage,
     required this.unreadCount,
+    this.isOnline = false,
     this.lastMessageAt,
     this.latestOrderId,
     this.latestOrderCode,
@@ -27,6 +28,7 @@ class ChatConversationItem {
   final String counterpartDepartment;
   final String lastMessage;
   final int unreadCount;
+  final bool isOnline;
   final DateTime? lastMessageAt;
   final int? latestOrderId;
   final String? latestOrderCode;
@@ -46,6 +48,7 @@ class ChatConversationItem {
               ? 'Pesanan: ${json['latest_service_title']}'
               : 'Mulai percakapan...'),
       unreadCount: int.tryParse(json['unread_count']?.toString() ?? '0') ?? 0,
+      isOnline: json['is_online'] == 1 || json['is_online'] == true,
       lastMessageAt:
           DateTime.tryParse(json['last_message_at']?.toString() ?? ''),
       latestOrderId: int.tryParse(json['latest_order_id']?.toString() ?? ''),

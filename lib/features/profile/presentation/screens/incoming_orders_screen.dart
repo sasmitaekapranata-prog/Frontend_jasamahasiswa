@@ -28,7 +28,6 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen> {
   @override
   void initState() {
     super.initState();
-    _orderStore.markSellerNotificationsRead();
     _loadOrders();
   }
 

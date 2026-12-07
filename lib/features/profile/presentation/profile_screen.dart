@@ -29,12 +29,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _nama = 'Memuat...';
   String _jurusan = 'Mahasiswa Aktif';
   String _fotoUrl = '';
+  int _pendingOrdersCount = 0;
+  int _buyerReviewOrdersCount = 0;
 
   @override
   void initState() {
     super.initState();
     SellerWalletStore.instance.syncFromBackend();
     _loadUserData();
+    _loadPendingOrdersCount();
+    _loadBuyerReviewOrdersCount();
   }
 
   String _buildInitials(String nama) {
@@ -100,6 +104,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     } catch (e) {
       debugPrint('Error sync profile screen: $e');
+    }
+  }
+
+  Future<void> _loadPendingOrdersCount() async {
+    try {
+      final fetched = await OrderService.getSellerOrders();
+      final count = fetched
+          .where((o) => o.rawStatus == 'menunggu_konfirmasi' || o.rawStatus == 'revisi')
+          .length;
+      if (mounted) {
+        setState(() => _pendingOrdersCount = count);
+      }
+    } catch (_) {
+      final count = BuyerOrderStore.instance.orders
+          .where((o) => o.rawStatus == 'menunggu_konfirmasi' || o.rawStatus == 'revisi')
+          .length;
+      if (mounted) {
+        setState(() => _pendingOrdersCount = count);
+      }
+    }
+  }
+
+  Future<void> _loadBuyerReviewOrdersCount() async {
+    try {
+      final fetched = await OrderService.getBuyerOrders();
+      final count = fetched
+          .where((o) => o.rawStatus == 'menunggu_review')
+          .length;
+      if (mounted) {
+        setState(() => _buyerReviewOrdersCount = count);
+      }
+    } catch (_) {
+      final count = BuyerOrderStore.instance.orders
+          .where((o) => o.rawStatus == 'menunggu_review')
+          .length;
+      if (mounted) {
+        setState(() => _buyerReviewOrdersCount = count);
+      }
     }
   }
 
@@ -207,9 +249,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             SellerProfileStore.instance,
           ]),
           builder: (context, _) {
-            final isSeller = _roleController.selectedRole == UserRole.penjual;
-            final orderStore = BuyerOrderStore.instance;
-            final profileStore = SellerProfileStore.instance;
+            final isSeller = _roleController.selectedRole == UserRole.penjual;            final profileStore = SellerProfileStore.instance;
 
             final displayName = _nama;
             final displayInitials = _buildInitials(displayName);
@@ -276,10 +316,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _ProfileOption(
                           title: 'Pesanan Masuk',
                           subtitle: 'Perlu Segera kamu kerjakan',
-                          badge: orderStore.sellerUnreadCount == 0
-                              ? null
-                              : '${orderStore.sellerUnreadCount}',
-                          onTap: () => context.go(Routes.incomingOrders),
+                          badge: _pendingOrdersCount == 0 ? null : '$_pendingOrdersCount',
+                          onTap: () async {
+                            await context.push(Routes.incomingOrders);
+                            _loadPendingOrdersCount();
+                          },
                         ),
                         _ProfileOption(
                           title: 'Kelola Jasa',
@@ -299,10 +340,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         _ProfileOption(
                           title: 'Pesanan Saya',
-                          badge: orderStore.buyerUnreadCount == 0
-                              ? null
-                              : '${orderStore.buyerUnreadCount}',
-                          onTap: () => context.go(Routes.statusPesanan),
+                          subtitle: _buyerReviewOrdersCount > 0 ? 'Tugas selesai dikirim, segera konfirmasi' : null,
+                          badge: _buyerReviewOrdersCount == 0 ? null : '$_buyerReviewOrdersCount',
+                          onTap: () async {
+                            await context.push(Routes.statusPesanan);
+                            _loadBuyerReviewOrdersCount();
+                          },
                         ),
                         _ProfileOption(
                           title: 'Pusat Bantuan',

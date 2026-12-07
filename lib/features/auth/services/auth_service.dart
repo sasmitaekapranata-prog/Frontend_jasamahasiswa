@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/api_config.dart';
+import 'order_service.dart';
 import '../../profile/controllers/seller_profile_store.dart';
 import '../../profile/controllers/seller_wallet_store.dart';
 
@@ -93,6 +94,14 @@ class AuthService {
 
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
+    try {
+      final userId = await OrderService.getLoggedInUserId();
+      if (userId > 0) {
+        await http
+            .post(Uri.parse('${ApiConfig.baseUrl}/chats/offline/$userId'))
+            .timeout(const Duration(seconds: 3));
+      }
+    } catch (_) {}
     await prefs.clear();
     SellerProfileStore.instance.reset();
     SellerWalletStore.instance.clearSession();

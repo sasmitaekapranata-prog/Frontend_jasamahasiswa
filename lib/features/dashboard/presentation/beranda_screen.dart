@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import '../../../app/routes/route_names.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../core/utils/api_config.dart';
+import '../../auth/services/chat_service.dart';
+import '../../auth/services/order_service.dart';
 import '../../profile/controllers/user_role_controller.dart';
 import '../controllers/chat_activity_store.dart';
 import 'order_payment.dart';
@@ -24,6 +26,9 @@ class _BerandaScreenState extends State<BerandaScreen> {
 
   List<ServiceItem> _services = [];
   bool _isLoading = true;
+  int _remoteUnreadChats = 0;
+  int _remoteSellerOrders = 0;
+  int _remoteBuyerOrders = 0;
 
   // Disesuaikan dengan tabel `categories` di phpMyAdmin (1: Coding, 2: Desain, 3: Tugas, 4: Ketik)
   static const _categories = ['Semua', 'Coding', 'Desain', 'Tugas', 'Ketik'];
@@ -32,6 +37,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
   void initState() {
     super.initState();
     _fetchServices();
+    _syncNotifications();
   }
 
   Future<void> _fetchServices() async {
@@ -50,16 +56,48 @@ class _BerandaScreenState extends State<BerandaScreen> {
     super.dispose();
   }
 
-  void _openNotifications() {
-    final role = UserRoleController.instance.selectedRole;
-    final orders = BuyerOrderStore.instance;
-    if (role == UserRole.penjual && orders.sellerUnreadCount > 0) {
-      context.go(Routes.incomingOrders);
-    } else if (role == UserRole.pembeli && orders.buyerUnreadCount > 0) {
-      context.go(Routes.statusPesanan);
-    } else {
-      context.go(Routes.chat);
+      Future<void> _syncNotifications() async {
+    try {
+      final conversations = await ChatService.getConversations();
+      int unreadChats = 0;
+      for (final c in conversations) {
+        unreadChats += c.unreadCount;
+      }
+
+      final sellerOrders = await OrderService.getSellerOrders();
+      final sellerCount = sellerOrders
+          .where((o) => o.rawStatus == 'menunggu_konfirmasi' || o.rawStatus == 'revisi')
+          .length;
+
+      final buyerOrders = await OrderService.getBuyerOrders();
+      final buyerCount = buyerOrders
+          .where((o) => o.rawStatus == 'menunggu_review')
+          .length;
+
+      if (mounted) {
+        setState(() {
+          _remoteUnreadChats = unreadChats;
+          _remoteSellerOrders = sellerCount;
+          _remoteBuyerOrders = buyerCount;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error sync beranda notifications: $e');
     }
+  }
+
+  void _openNotifications() async {
+    final role = UserRoleController.instance.selectedRole;
+    if (_remoteUnreadChats > 0) {
+      await context.push(Routes.chat);
+    } else if (role == UserRole.penjual && _remoteSellerOrders > 0) {
+      await context.push(Routes.incomingOrders);
+    } else if (role == UserRole.pembeli && _remoteBuyerOrders > 0) {
+      await context.push(Routes.statusPesanan);
+    } else {
+      await context.push(Routes.chat);
+    }
+    _syncNotifications();
   }
 
   void _openAiChatbot() {
@@ -86,7 +124,13 @@ class _BerandaScreenState extends State<BerandaScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 84),
           children: [
-            _BrandHeader(onNotificationsPressed: _openNotifications),
+            _BrandHeader(
+              onNotificationsPressed: _openNotifications,
+              extraBadgeCount: _remoteUnreadChats +
+                  (UserRoleController.instance.selectedRole == UserRole.penjual
+                      ? _remoteSellerOrders
+                      : _remoteBuyerOrders),
+            ),
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(14),
@@ -293,9 +337,10 @@ class _BerandaScreenState extends State<BerandaScreen> {
 }
 
 class _BrandHeader extends StatelessWidget {
-  const _BrandHeader({required this.onNotificationsPressed});
+  const _BrandHeader({required this.onNotificationsPressed, this.extraBadgeCount = 0});
 
   final VoidCallback onNotificationsPressed;
+  final int extraBadgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -351,8 +396,9 @@ class _BrandHeader extends StatelessWidget {
             final orderCount = role == UserRole.penjual
                 ? orderStore.sellerUnreadCount
                 : orderStore.buyerUnreadCount;
-            final count = orderCount +
+            final localCount = orderCount +
                 ChatActivityStore.instance.unreadCount(role);
+            final count = extraBadgeCount > 0 ? extraBadgeCount : localCount;
 
             return IconButton(
               onPressed: onNotificationsPressed,

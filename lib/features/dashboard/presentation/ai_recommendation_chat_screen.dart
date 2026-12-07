@@ -80,7 +80,7 @@ class _AiRecommendationChatScreenState
 
         final services = rawServices
             .where((item) => item is Map<String, dynamic>)
-            .map((item) => _RecommendedService.fromJson(item as Map<String, dynamic>))
+            .map((item) => _RecommendedService.fromJson(item))
             .toList();
 
         if (!mounted) return;

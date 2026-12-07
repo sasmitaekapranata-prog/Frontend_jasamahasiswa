@@ -28,7 +28,6 @@ class _StatusPesananScreenState extends State<StatusPesananScreen> {
   @override
   void initState() {
     super.initState();
-    _orderStore.markBuyerNotificationsRead();
     _loadOrders();
   }
 
