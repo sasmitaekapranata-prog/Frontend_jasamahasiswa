@@ -79,7 +79,7 @@ class _AiRecommendationChatScreenState
             (data['recommended_services'] as List<dynamic>?) ?? [];
 
         final services = rawServices
-            .where((item) => item is Map<String, dynamic>)
+            .whereType<Map<String, dynamic>>()
             .map((item) => _RecommendedService.fromJson(item))
             .toList();
 
@@ -108,7 +108,7 @@ class _AiRecommendationChatScreenState
       if (!mounted) return;
       setState(() {
         _messages.add(
-          _ChatMessage(text: 'Gagal terhubung ke server Asisten Jasa. Pastikan backend sedang berjalan lalu coba lagi.',
+          const _ChatMessage(text: 'Gagal terhubung ke server Asisten Jasa. Pastikan backend sedang berjalan lalu coba lagi.',
             isAssistant: true,
           ),
         );

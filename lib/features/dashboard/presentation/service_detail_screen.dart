@@ -8,6 +8,7 @@ import '../../../app/theme/app_colors.dart';
 import '../../../core/utils/api_config.dart';
 import '../../../core/widgets/app_back_button.dart';
 import '../../auth/services/review_service.dart';
+import '../../auth/services/order_service.dart';
 import 'order_payment.dart';
 import 'service_catalog.dart';
 
@@ -25,6 +26,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   List<ServiceReviewItem> _reviews = [];
   bool _isLoading = true;
   bool _isError = false;
+  int _currentUserId = 0;
 
   @override
   void initState() {
@@ -47,9 +49,12 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
         final fetchedReviews =
             await ReviewService.getServiceReviews(widget.serviceId!);
         if (!mounted) return;
+        final uid = await OrderService.getLoggedInUserId();
         setState(() {
+          _currentUserId = uid;
           _service = ServiceDetail.fromJson(data['data']);
           _reviews = fetchedReviews;
+          
           _isLoading = false;
         });
       } else {
@@ -548,7 +553,7 @@ class _SellerCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${service.jurusanPenjual} - Online 2 jam lalu',
+                  service.jurusanPenjual,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -691,7 +696,7 @@ class ServiceDetail {
   final int sellerId;
   final String namaPenjual;
   final String jurusanPenjual;
-  final String? bannerUrl; final String? fotoPenjual;
+  final String? bannerUrl; final String? fotoPenjual; final bool isSellerOnline;
 
   ServiceDetail({
     required this.id,
@@ -707,7 +712,7 @@ class ServiceDetail {
     required this.sellerId,
     required this.namaPenjual,
     required this.jurusanPenjual,
-    this.bannerUrl, this.fotoPenjual,
+    this.bannerUrl, this.fotoPenjual, this.isSellerOnline = false,
   });
 
   String? get fullBannerUrl {
@@ -741,6 +746,7 @@ class ServiceDetail {
       namaPenjual: json['nama_penjual'] ?? 'Anonim',
       jurusanPenjual: json['jurusan_penjual'] ?? 'Mahasiswa',
       bannerUrl: json['banner_url'], fotoPenjual: json['foto_penjual'],
+      isSellerOnline: json['is_seller_online'] == 1 || json['is_seller_online'] == true,
     );
   }
 }
