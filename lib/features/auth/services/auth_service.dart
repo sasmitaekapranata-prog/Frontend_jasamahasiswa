@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/api_config.dart';
@@ -33,7 +34,7 @@ class AuthService {
 
       if (response.statusCode == 201 && data['token'] != null) {
         await _saveSession(data);
-        return null; // null artinya sukses tanpa pesan error
+        return null;
       }
       return data['message']?.toString() ?? 'Registrasi gagal. Coba lagi.';
     } catch (e) {
@@ -69,6 +70,99 @@ class AuthService {
     } catch (e) {
       debugPrint('Error saat login: $e');
       return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> requestForgotPasswordOtp(String email) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/auth/forgot-password');
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({'email': email.trim()}),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {
+          'success': true,
+          'message': data['message']?.toString() ?? 'Kode OTP terkirim',
+          'otp_dev': data['otp_dev']?.toString(),
+        };
+      }
+      return {
+        'success': false,
+        'message': data['message']?.toString() ?? 'Gagal mengirim kode OTP.',
+      };
+    } catch (e) {
+      debugPrint('Error forgot password: $e');
+      return {
+        'success': false,
+        'message': 'Terjadi kesalahan koneksi ke server.',
+      };
+    }
+  }
+
+  Future<String?> verifyResetOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/auth/verify-otp');
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'email': email.trim(),
+          'otp': otp.trim(),
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return null;
+      }
+      return data['message']?.toString() ?? 'Kode OTP salah.';
+    } catch (e) {
+      debugPrint('Error verify OTP: $e');
+      return 'Terjadi kesalahan koneksi ke server.';
+    }
+  }
+
+  Future<String?> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/auth/reset-password');
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'email': email.trim(),
+          'otp': otp.trim(),
+          'new_password': newPassword,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return null;
+      }
+      return data['message']?.toString() ?? 'Gagal memperbarui password.';
+    } catch (e) {
+      debugPrint('Error reset password: $e');
+      return 'Terjadi kesalahan koneksi ke server.';
     }
   }
 

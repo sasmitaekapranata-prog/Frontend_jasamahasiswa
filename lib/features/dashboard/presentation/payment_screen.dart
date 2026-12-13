@@ -23,9 +23,30 @@ class _PaymentScreenState extends State<PaymentScreen> {
   static const _maxProofBytes = 10 * 1024 * 1024;
   static const _proofExtensions = ['jpg', 'jpeg', 'png', 'webp'];
   static const _sandboxPaymentAmount = 55000;
-  static final _sandboxPaymentUri = Uri.parse(
+  static final _defaultSandboxPaymentUri = Uri.parse(
     'https://app.sandbox.midtrans.com/payment-links/007b3635-35d1-44f3-b8e7-64e6f6b7ed6a-XxNmlzS3',
   );
+
+  static final Map<String, Uri> _servicePaymentUris = {
+    'jasa ketik laporan': Uri.parse(
+      'https://app.sandbox.midtrans.com/payment-links/b2d0e364-df03-4c6f-b906-0500dc404812-B3ZEjFBg',
+    ),
+    'jasa desain poster': Uri.parse(
+      'https://app.sandbox.midtrans.com/payment-links/fbbff21c-39f8-4177-af46-b4099bafd049-l4ayQQLY',
+    ),
+    'jasa desain': Uri.parse(
+      'https://app.sandbox.midtrans.com/payment-links/fbbff21c-39f8-4177-af46-b4099bafd049-l4ayQQLY',
+    ),
+    'jasa semua tugas': Uri.parse(
+      'https://app.sandbox.midtrans.com/payment-links/02cec0b7-d040-49f4-9206-2987556867ef-5RakCDkf',
+    ),
+    'front end': Uri.parse(
+      'https://app.sandbox.midtrans.com/payment-links/f744fd0a-aa7c-454b-a541-1feebe1764d0-eSn86xrU',
+    ),
+    'frontend': Uri.parse(
+      'https://app.sandbox.midtrans.com/payment-links/f744fd0a-aa7c-454b-a541-1feebe1764d0-eSn86xrU',
+    ),
+  };
 
   bool _isSubmitting = false;
   bool _isPickingProof = false;
@@ -34,6 +55,29 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool _proofSubmitted = false;
   int? _orderId;
   PlatformFile? _proofFile;
+  Uri? _dynamicPaymentUri;
+
+  Uri? _matchedServiceUri(OrderPayment order) {
+    final title = order.service.title.trim().toLowerCase();
+    if (_servicePaymentUris.containsKey(title)) {
+      return _servicePaymentUris[title];
+    }
+    for (final entry in _servicePaymentUris.entries) {
+      if (title.contains(entry.key)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  Uri _resolvePaymentUri(OrderPayment order) {
+    if (_dynamicPaymentUri != null) return _dynamicPaymentUri!;
+    return _matchedServiceUri(order) ?? _defaultSandboxPaymentUri;
+  }
+
+  bool _isUsingDefaultRp55kLink(OrderPayment order) {
+    return _dynamicPaymentUri == null && _matchedServiceUri(order) == null;
+  }
 
   @override
   void initState() {
@@ -49,7 +93,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _startOrOpenPayment(OrderPayment order) async {
     if (_isSubmitting) return;
 
-    if (order.total != _sandboxPaymentAmount) {
+    if (_isUsingDefaultRp55kLink(order) &&
+        order.total != _sandboxPaymentAmount) {
       _showMessage(
         'Payment Link Sandbox ini bernilai Rp55.000. Total pesanan harus sama.',
         isError: true,
@@ -58,7 +103,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
 
     if (_orderId != null) {
-      await _openPaymentLink();
+      await _openPaymentLink(order);
       return;
     }
 
@@ -90,6 +135,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       }
 
       final orderId = int.tryParse(data['id']?.toString() ?? '');
+      final serverSnapUrl = data['snap_url']?.toString().trim();
 
       if (orderId == null || orderId <= 0) {
         _showMessage(
@@ -98,9 +144,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
         );
         return;
       }
-      setState(() => _orderId = orderId);
+      setState(() {
+        _orderId = orderId;
+        if (serverSnapUrl != null && serverSnapUrl.startsWith('http')) {
+          _dynamicPaymentUri = Uri.parse(serverSnapUrl);
+        }
+      });
 
-      await _openPaymentLink();
+      await _openPaymentLink(order);
     } catch (error) {
       if (mounted) {
         _showMessage('Gagal memulai pembayaran: $error', isError: true);
@@ -110,10 +161,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  Future<void> _openPaymentLink() async {
+  Future<void> _openPaymentLink(OrderPayment order) async {
     try {
+      final targetUri = _resolvePaymentUri(order);
       final opened = await launchUrl(
-        _sandboxPaymentUri,
+        targetUri,
         mode: LaunchMode.externalApplication,
       );
       if (!mounted) return;
@@ -226,6 +278,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
       );
     }
 
+    final isDefaultRp55k = _isUsingDefaultRp55kLink(order);
+    final isAmountMismatch =
+        isDefaultRp55k && order.total != _sandboxPaymentAmount;
+
     return Scaffold(
       appBar: AppBar(
         leading: const AppBackButton(fallbackLocation: Routes.beranda),
@@ -239,10 +295,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
         children: [
           _InfoBanner(
             icon: Icons.open_in_browser,
-            text: order.total == _sandboxPaymentAmount
-                ? 'Link Sandbox ini bernilai tetap Rp55.000 dan tidak terhubung otomatis ke order backend. Admin perlu memeriksa bukti secara manual.'
-                : 'Payment Link Sandbox hanya menerima nominal Rp55.000.',
-            isError: order.total != _sandboxPaymentAmount,
+            text: !isDefaultRp55k
+                ? 'Link Sandbox khusus layanan ${order.service.title} siap digunakan. Silakan selesaikan pembayaran lalu unggah bukti transaksi.'
+                : order.total == _sandboxPaymentAmount
+                    ? 'Link Sandbox ini bernilai tetap Rp55.000 dan tidak terhubung otomatis ke order backend. Admin perlu memeriksa bukti secara manual.'
+                    : 'Payment Link Sandbox hanya menerima nominal Rp55.000.',
+            isError: isAmountMismatch,
           ),
           const SizedBox(height: 12),
           Container(

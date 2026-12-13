@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/routes/route_names.dart';
+import '../services/auth_service.dart';
 import 'auth_form_layout.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -19,8 +20,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _confirmPasswordController = TextEditingController();
   final _codeControllers = List.generate(4, (_) => TextEditingController());
   final _codeFocusNodes = List.generate(4, (_) => FocusNode());
+  final _authService = AuthService();
 
   int _step = 0;
+  bool _isLoading = false;
+  bool _isPasswordVisible = false;
+  bool _isConfirmVisible = false;
+  String? _devOtpHint;
 
   @override
   void dispose() {
@@ -37,6 +43,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   void _goBack() {
+    if (_isLoading) return;
     if (_step > 0) {
       setState(() => _step--);
       return;
@@ -44,30 +51,109 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     context.go(Routes.login);
   }
 
-  void _submitEmail() {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _step = 1);
+  Future<void> _submitEmail({bool isResend = false}) async {
+    if (!isResend && !_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+    final result = await _authService.requestForgotPasswordOtp(
+      _emailController.text,
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (result['success'] == true) {
+      setState(() {
+        _devOtpHint = result['otp_dev']?.toString();
+        if (!isResend) _step = 1;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _devOtpHint != null
+                ? 'Kode OTP berhasil dikirim! (Kode OTP Dev: $_devOtpHint)'
+                : 'Kode OTP berhasil dikirim ke email Anda.',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result['message']?.toString() ?? 'Gagal mengirim OTP.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
-  void _submitCode() {
+  Future<void> _submitCode() async {
     if (_codeControllers.any((controller) => controller.text.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Masukkan kode verifikasi 4 digit.')),
+        const SnackBar(
+          content: Text('Masukkan kode verifikasi 4 digit.'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
-    setState(() => _step = 2);
+
+    final otp = _codeControllers.map((c) => c.text.trim()).join();
+    setState(() => _isLoading = true);
+
+    final errorMessage = await _authService.verifyResetOtp(
+      email: _emailController.text,
+      otp: otp,
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (errorMessage == null) {
+      setState(() => _step = 2);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errorMessage),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
-  void _submitNewPassword() {
+  Future<void> _submitNewPassword() async {
     if (!_formKey.currentState!.validate()) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Password valid. Pengubahan password belum aktif karena layanan backend belum disambungkan.',
-        ),
-      ),
+
+    final otp = _codeControllers.map((c) => c.text.trim()).join();
+    setState(() => _isLoading = true);
+
+    final errorMessage = await _authService.resetPassword(
+      email: _emailController.text,
+      otp: otp,
+      newPassword: _passwordController.text,
     );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (errorMessage == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password berhasil diperbarui! Silakan login kembali.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      context.go(Routes.login);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errorMessage),
+          backgroundColor: Colors.red,
+        ),
+      );
+      if (errorMessage.toLowerCase().contains('otp')) {
+        setState(() => _step = 1);
+      }
+    }
   }
 
   @override
@@ -75,7 +161,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final title = switch (_step) {
       0 => 'Lupa Password',
       1 => 'Masukkan Kode Verifikasi',
-      _ => 'Lupa Password',
+      _ => 'Buat Password Baru',
     };
 
     return Scaffold(
@@ -187,7 +273,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           validator: _validateEmail,
         ),
         const SizedBox(height: 18),
-        _primaryButton(label: 'Kirim', onPressed: _submitEmail),
+        _primaryButton(label: 'Kirim', onPressed: () => _submitEmail()),
       ],
     );
   }
@@ -196,6 +282,26 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_devOtpHint != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Text(
+              'Kode OTP Pengujian Lokal: $_devOtpHint',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF1D4ED8),
+              ),
+            ),
+          ),
+        ],
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(4, (index) {
@@ -249,15 +355,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               style: TextStyle(fontSize: 12, color: Color(0xFF718096)),
             ),
             TextButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Pengiriman ulang kode belum aktif karena layanan backend belum disambungkan.',
-                    ),
-                  ),
-                );
-              },
+              onPressed: _isLoading ? null : () => _submitEmail(isResend: true),
               style: TextButton.styleFrom(
                 foregroundColor: authPrimaryColor,
                 padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -273,7 +371,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        _primaryButton(label: 'Kirim', onPressed: _submitCode),
+        _primaryButton(label: 'Lanjut', onPressed: _submitCode),
       ],
     );
   }
@@ -284,9 +382,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       children: [
         TextFormField(
           controller: _passwordController,
-          obscureText: true,
+          obscureText: !_isPasswordVisible,
           textInputAction: TextInputAction.next,
-          decoration: authInputDecoration('Masukkan Password Baru'),
+          decoration: authInputDecoration('Masukkan Password Baru').copyWith(
+            suffixIcon: IconButton(
+              icon: Icon(
+                _isPasswordVisible ? Icons.visibility_off : Icons.visibility,
+              ),
+              onPressed: () {
+                setState(() => _isPasswordVisible = !_isPasswordVisible);
+              },
+            ),
+          ),
           validator: (value) {
             if (value == null || value.isEmpty) {
               return 'Password baru wajib diisi';
@@ -298,10 +405,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 14),
         TextFormField(
           controller: _confirmPasswordController,
-          obscureText: true,
+          obscureText: !_isConfirmVisible,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _submitNewPassword(),
-          decoration: authInputDecoration('Konfirmasi Password Baru'),
+          decoration: authInputDecoration('Konfirmasi Password Baru').copyWith(
+            suffixIcon: IconButton(
+              icon: Icon(
+                _isConfirmVisible ? Icons.visibility_off : Icons.visibility,
+              ),
+              onPressed: () {
+                setState(() => _isConfirmVisible = !_isConfirmVisible);
+              },
+            ),
+          ),
           validator: (value) {
             if (value == null || value.isEmpty) {
               return 'Konfirmasi password wajib diisi';
@@ -325,13 +441,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     return SizedBox(
       height: 36,
       child: FilledButton(
-        onPressed: onPressed,
+        onPressed: _isLoading ? null : onPressed,
         style: FilledButton.styleFrom(
           backgroundColor: authPrimaryColor,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
           textStyle: const TextStyle(fontSize: 12),
         ),
-        child: Text(label),
+        child: _isLoading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : Text(label),
       ),
     );
   }
